@@ -49,4 +49,12 @@ describe('dom-observer smoke tests', () => {
     expect(domObserverSource).toContain("// INTEGRATION: Add to content-script.js: case 'get_dom_changes': return getDomChanges(args);");
     expect(domObserverSource).toContain('// INTEGRATION: Call initDomObserver() in content-script.js DOMContentLoaded or at script load');
   });
+
+  // Regression: the agent indicator host uses a closed shadow root, so the
+  // shadow-based checks could not recognise it and it was recorded as a page change.
+  it('treats the agent indicator host as an extension element', () => {
+    expect(domObserverSource).toContain("el.hasAttribute('data-floyd-indicator')");
+    const indicatorSource = readFileSync(resolve(__dirname, '../agent-indicator.js'), 'utf-8');
+    expect(indicatorSource).toContain("host.setAttribute('data-floyd-injected', 'true')");
+  });
 });

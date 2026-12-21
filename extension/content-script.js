@@ -25,53 +25,24 @@
   const _origConsoleError = console.error;
   const _pageDomain = (window.location && window.location.hostname) || '';
 
-  function _isFromExtension() {
-    try {
-      const stack = (new Error()).stack || '';
-      // Skip our wrapper frames: Error, _isFromExtension, _captureConsole, console.X
-      const callerLines = stack.split('\n').slice(4);
-      return callerLines.length > 0 && callerLines[0].includes('chrome-extension://');
-    } catch (e) {
-      return false;
-    }
-  }
-
-  function _captureConsole(level, args) {
-    // Domain filtering: skip messages originating from extension code
-    if (_isFromExtension()) return;
+  // Page console output arrives from the main world: interceptors-main.js
+  // wraps console.log/warn/error there and posts a TOM_INTERCEPTOR_EVENT that
+  // the message listener below records. Overriding console in this content
+  // script never saw a page's calls — content scripts run in an isolated world
+  // with their own console object — so read_console always came back empty.
+  function _recordConsole(level, message) {
     // Only capture when running on a real page (skip about:blank, etc.)
     if (!_pageDomain) return;
-
-    const message = Array.from(args).map(a => {
-      try { return String(a); } catch (e) { return '[unstringifiable]'; }
-    }).join(' ').substring(0, 2000);
-
     _consoleBuffer.push({
       level,
       timestamp: Date.now(),
-      message,
-      source: ''
+      message: String(message).substring(0, 2000),
+      source: 'page'
     });
-
     if (_consoleBuffer.length > _CONSOLE_BUFFER_MAX) {
       _consoleBuffer.shift();
     }
   }
-
-  console.log = function(...args) {
-    _captureConsole('log', args);
-    return _origConsoleLog.apply(console, args);
-  };
-
-  console.warn = function(...args) {
-    _captureConsole('warn', args);
-    return _origConsoleWarn.apply(console, args);
-  };
-
-  console.error = function(...args) {
-    _captureConsole('error', args);
-    return _origConsoleError.apply(console, args);
-  };
 
   // =========================================================================
   // Helper Functions
@@ -1383,6 +1354,10 @@
   window.addEventListener('message', (event) => {
     if (event.source !== window || event.data?.type !== 'TOM_INTERCEPTOR_EVENT') return;
     const payload = event.data.data;
+
+    if (payload && payload.type === 'console' && ['log', 'warn', 'error'].includes(payload.level)) {
+      _recordConsole(payload.level, payload.message);
+    }
 
     // Pipe to terminal via background -> native host
     try {

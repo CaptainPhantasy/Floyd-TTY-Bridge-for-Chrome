@@ -26,6 +26,17 @@
     return m ? [parseInt(m[1]), parseInt(m[2]), parseInt(m[3])] : [0, 0, 0];
   }
 
+  // Like parseRGB but keeps the alpha channel ("rgba(0, 0, 0, 0)" is
+  // transparent) and returns null for anything it cannot read, so callers can
+  // tell "no background painted here" apart from "painted black".
+  function parseRGBA(str) {
+    const m = str.match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    const parts = m[1].split(',').map(s => parseFloat(s));
+    if (parts.length < 3 || parts.some((v, i) => i < 3 && Number.isNaN(v))) return null;
+    return { rgb: [parts[0], parts[1], parts[2]], a: parts.length > 3 ? parts[3] : 1 };
+  }
+
   window.__floydUiGate = {
     audit: function() {
       const results = {
@@ -47,8 +58,22 @@
         if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return;
 
         const fg = parseRGB(style.color);
-        // Simplified background check (ideally we'd look at the element behind it)
-        const bg = parseRGB(style.backgroundColor === 'transparent' ? 'rgb(0,0,0)' : style.backgroundColor);
+        // Walk up to the first ancestor that actually paints a background.
+        // A transparent background is the page showing through — treating it
+        // as black flagged every default black-on-white paragraph as a failure.
+        let bg = null;
+        for (let node = el; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
+          const candidate = parseRGBA(window.getComputedStyle(node).backgroundColor);
+          if (candidate && candidate.a > 0) { bg = candidate.rgb; break; }
+        }
+        if (!bg) {
+          // Nothing paints a background under this element: the canvas colour
+          // decides, and that is the browser default (white) unless the page
+          // set one. If the canvas colour itself cannot be read, skip rather
+          // than guess black.
+          const canvas = parseRGBA(window.getComputedStyle(document.documentElement).backgroundColor);
+          bg = canvas && canvas.a > 0 ? canvas.rgb : [255, 255, 255];
+        }
         const contrast = getContrast(fg, bg);
 
         if (contrast < 3.0) {

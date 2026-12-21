@@ -472,48 +472,82 @@ class OSCParser:
     """
     State machine to extract OSC 7701 (Command) and 7702 (Response)
     sequences from the PTY output stream.
+
+    feed(char) returns ``(text, osc)``: ``text`` is what the terminal should
+    receive for this character (possibly empty, possibly an ESC that was held
+    back while we found out whether it opened an OSC), and ``osc`` is
+    ``("command"|"response", body)`` when a sequence just completed. Every
+    byte that belongs to an OSC sequence — the opening ESC and ``]``, the body
+    and the BEL or ST terminator — is consumed (``text == ""``), so no stray
+    control bytes leak into ``pty_output`` around a tool call.
     """
 
     def __init__(self):
         self.buffer = ""
         self.in_osc = False
+        # An ESC we have seen but not yet classified (OSC start vs. any other
+        # escape sequence). It is released as soon as the next char decides.
+        self.held_esc = False
+        # An oversized OSC body was dropped; swallow the rest of that sequence
+        # up to its terminator instead of leaking its tail into the terminal.
+        self.discarding = False
+        self.last = ""
 
-    def feed(self, char: str) -> Optional[tuple[str, dict]]:
-        if not self.in_osc:
-            if char == "\x1b":
-                self.buffer = char
-            elif char == "]" and self.buffer == "\x1b":
+    def feed(self, char: str) -> tuple[str, Optional[tuple[str, dict]]]:
+        if self.discarding:
+            if char == OSC_END_BEL or (char == "\\" and self.last == "\x1b"):
+                self.discarding = False
+                self.last = ""
+            else:
+                self.last = char
+            return "", None
+        self.last = char
+        if self.in_osc:
+            # ST terminator: the OSC body already ends with ESC and this char
+            # is the backslash. Decide before appending so the terminator's
+            # backslash is consumed and the *next* real character is not.
+            if char == OSC_END_BEL or (char == "\\" and self.buffer.endswith("\x1b")):
+                raw = self.buffer[:-1] if char == "\\" else self.buffer
+                self.in_osc = False
+                self.buffer = ""
+                if raw.startswith(OSC_COMMAND_PREFIX):
+                    try:
+                        return "", ("command", orjson.loads(raw[len(OSC_COMMAND_PREFIX):]))
+                    except Exception:
+                        return "", None
+                if raw.startswith(OSC_RESPONSE_PREFIX):
+                    try:
+                        return "", ("response", orjson.loads(raw[len(OSC_RESPONSE_PREFIX):]))
+                    except Exception:
+                        return "", None
+                return "", None
+            self.buffer += char
+            if len(self.buffer) > OSC_MAX_BODY:
+                self.in_osc = False
+                self.discarding = True
+                self.buffer = ""
+            return "", None
+
+        if self.held_esc:
+            self.held_esc = False
+            if char == "]":
                 self.in_osc = True
                 self.buffer = ""
-            else:
-                self.buffer = ""
-            return None
-
-        # Check for terminators
-        if char == OSC_END_BEL or self.buffer.endswith("\x1b\\"):
-            raw = self.buffer.rstrip("\x1b\\")
-            self.in_osc = False
+                return "", None
+            # Not an OSC: release the ESC and classify this char on its own.
+            released = "\x1b"
+            if char == "\x1b":
+                self.held_esc = True
+                return released, None
             self.buffer = ""
+            return released + char, None
 
-            if raw.startswith(OSC_COMMAND_PREFIX):
-                try:
-                    body = raw[len(OSC_COMMAND_PREFIX) :]
-                    return ("command", orjson.loads(body))
-                except Exception:
-                    pass
-            elif raw.startswith(OSC_RESPONSE_PREFIX):
-                try:
-                    body = raw[len(OSC_RESPONSE_PREFIX) :]
-                    return ("response", orjson.loads(body))
-                except Exception:
-                    pass
-            return None
+        if char == "\x1b":
+            self.held_esc = True
+            return "", None
 
-        self.buffer += char
-        if len(self.buffer) > OSC_MAX_BODY:
-            self.in_osc = False
-            self.buffer = ""
-        return None
+        self.buffer = ""
+        return char, None
 
 
 # ---------------------------------------------------------------------------
@@ -540,7 +574,8 @@ def pty_to_chrome(master_fd, parser, shutdown_event):
             output_buf = ""
 
             for char in decoded:
-                osc = parser.feed(char)
+                text, osc = parser.feed(char)
+                output_buf += text
                 if osc:
                     msg_type, body = osc
                     if msg_type == "command":
@@ -564,9 +599,6 @@ def pty_to_chrome(master_fd, parser, shutdown_event):
                                 }
                             )
                     continue
-
-                if not parser.in_osc:
-                    output_buf += char
 
             if output_buf:
                 send_message({"type": "pty_output", "data": output_buf})

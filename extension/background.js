@@ -549,7 +549,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message.payload) {
         const { payload } = message;
         const safeEvent = { tool: 'browser_event' };
-        if (payload.type === 'console_error') {
+        if (payload.type === 'console' && payload.level === 'error') {
           safeEvent.event = 'console_error';
           safeEvent.message = sanitize(payload.message);
         } else if (payload.type === 'network_error') {
