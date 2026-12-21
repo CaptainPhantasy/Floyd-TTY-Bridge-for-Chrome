@@ -17,42 +17,18 @@ if str(ROOT) not in sys.path:
 from extension import native_host as nh
 
 
-# ── Compatibility helper: old feed() returned (text, commands), new feed() is char-by-char ──
+# ── Compatibility helper: feed() is char-by-char and returns (text_to_terminal, osc_or_None) ──
 def _feed_all(parser, text):
-    """Feed all chars through the new char-by-byte OSCParser, return (remaining_text, commands)."""
+    """Feed all chars through the char-by-char OSCParser; return (terminal_text, commands)."""
     commands = []
     remaining = []
-    osc_buf = []  # Track chars consumed into OSC buffer
-
     for ch in text:
-        buf_before = len(parser.buffer) + len(osc_buf)
-        in_osc_before = parser.in_osc
-        result = parser.feed(ch)
-
+        emitted, result = parser.feed(ch)
+        assert isinstance(emitted, str)
+        remaining.append(emitted)
         if result is not None:
             cmd_type, cmd_data = result
             commands.append(cmd_data)
-            osc_buf.clear()
-            # If result came from ST terminator detection, the triggering char
-            # (the char AFTER \\x1b\\\\) is not part of the OSC — re-emit it
-            if in_osc_before and ch != '\x07':
-                remaining.append(ch)
-        elif parser.in_osc or (len(parser.buffer) > 0):
-            # Char was consumed into OSC buffer
-            osc_buf.append(ch)
-        elif len(parser.buffer) == 0 and buf_before > 0:
-            # Buffer was non-empty but is now empty — ESC sequence aborted
-            # (e.g., \x1b followed by non-']' char). Drop the consumed chars.
-            osc_buf.clear()
-        else:
-            remaining.append(ch)
-
-    # If OSC buf has leftover chars (incomplete sequence at end), emit them
-    # Only emit leftover osc_buf if parser is NOT still in an OSC sequence
-    if not parser.in_osc and len(parser.buffer) == 0:
-        remaining.extend(osc_buf)
-        osc_buf.clear()
-
     return ''.join(remaining), commands
 
 

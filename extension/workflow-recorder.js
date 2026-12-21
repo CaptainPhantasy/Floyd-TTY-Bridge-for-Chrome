@@ -148,8 +148,10 @@
                 break;
               }
 
-              const siblings = Array.from(parent.children).filter((child) => child.tagName === current.tagName);
-              const index = siblings.indexOf(current) + 1;
+              // :nth-child counts every child of the parent, so the index must be
+              // taken among all siblings — not only same-tag ones — or the selector
+              // points at the wrong element or at nothing.
+              const index = Array.from(parent.children).indexOf(current) + 1;
               path.unshift(`${tag}:nth-child(${index})`);
               current = parent;
             }

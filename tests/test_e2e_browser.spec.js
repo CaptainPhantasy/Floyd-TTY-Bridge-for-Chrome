@@ -123,8 +123,11 @@ test.describe("Floyd TTY Bridge — Browser E2E", () => {
 
     expect(result).toBeTruthy();
     expect(result.success).toBe(true);
-    expect(Array.isArray(result.result)).toBe(true);
-    expect(result.result.length).toBeGreaterThan(0);
+    // find_elements returns { query, results_count, results }
+    expect(result.result.query).toBe("a");
+    expect(result.result.results_count).toBeGreaterThan(0);
+    expect(Array.isArray(result.result.results)).toBe(true);
+    expect(result.result.results.length).toBe(result.result.results_count);
     await page.close();
   });
 
@@ -153,7 +156,9 @@ test.describe("Floyd TTY Bridge — Browser E2E", () => {
 
     expect(result).toBeTruthy();
     expect(result.success).toBe(true);
-    expect(result.result.clicked).toBe(true);
+    // click_element returns { clicked: <selector string>, url_after, title_after, ... }
+    expect(typeof result.result.clicked).toBe("string");
+    expect(result.result.clicked.length).toBeGreaterThan(0);
     await page.close();
   });
 
@@ -182,7 +187,9 @@ test.describe("Floyd TTY Bridge — Browser E2E", () => {
 
     expect(result).toBeTruthy();
     expect(result.success).toBe(true);
-    expect(result.result.text).toContain("Example Domain");
+    // extract_text returns { count, results: [{ text, visible }] }
+    expect(result.result.count).toBeGreaterThan(0);
+    expect(result.result.results.some((r) => r.text.includes("Example Domain"))).toBe(true);
     await page.close();
   });
 

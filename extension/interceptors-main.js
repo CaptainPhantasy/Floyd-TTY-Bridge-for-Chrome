@@ -21,15 +21,21 @@
     window.postMessage({ type: 'TOM_INTERCEPTOR_EVENT', data }, '*');
   }
 
-  // 1. Console Error Interception
-  const originalConsoleError = console.error;
-  console.error = function(...args) {
-    notifyExtension({
-      type: 'console_error',
-      message: args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')
-    });
-    originalConsoleError.apply(console, args);
+  // 1. Console Interception (log / warn / error)
+  // This script runs in the page's main world, so these wrappers see the
+  // page's own console calls. A content script cannot: it lives in an isolated
+  // world with a separate console object.
+  const stringify = (a) => {
+    try { return typeof a === 'object' ? JSON.stringify(a) : String(a); }
+    catch (e) { return '[unstringifiable]'; }
   };
+  for (const level of ['log', 'warn', 'error']) {
+    const original = console[level];
+    console[level] = function(...args) {
+      notifyExtension({ type: 'console', level, message: args.map(stringify).join(' ').substring(0, 2000) });
+      return original.apply(console, args);
+    };
+  }
 
   // 2. Fetch Interception
   const originalFetch = window.fetch;

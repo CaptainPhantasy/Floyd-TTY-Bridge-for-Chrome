@@ -38,8 +38,12 @@
 
     let el = node;
     while (el) {
-      // Direct attribute check
-      if (el.hasAttribute && el.hasAttribute('data-floyd-injected')) return true;
+      // Direct attribute check. The agent indicator's host carries
+      // data-floyd-indicator and uses a *closed* shadow root, so neither the
+      // shadowRoot nor the ShadowRoot walk below can recognise it; its
+      // attribute has to be checked here or every agent work cycle shows up
+      // as a page DOM change.
+      if (el.hasAttribute && (el.hasAttribute('data-floyd-injected') || el.hasAttribute('data-floyd-indicator'))) return true;
 
       // Shadow DOM host check — agent-indicator attaches a shadowRoot
       if (el.shadowRoot) return true;

@@ -13,6 +13,10 @@
     const host = document.createElement('div');
     host.id = HOST_ID;
     host.setAttribute('data-floyd-indicator', 'true');
+    // Marked like every other extension-injected node so dom-observer's
+    // filter skips it; the closed shadow root below hides it from that
+    // check's shadow-based heuristics.
+    host.setAttribute('data-floyd-injected', 'true');
 
     // Ensure host itself doesn't interfere with layout
     host.style.position = 'fixed';

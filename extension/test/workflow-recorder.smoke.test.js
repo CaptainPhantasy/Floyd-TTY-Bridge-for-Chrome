@@ -100,4 +100,12 @@ describe('workflow-recorder.js smoke test', () => {
       json: actions
     });
   });
+
+  // Regression: :nth-child was built from the same-tag sibling index, which
+  // points at the wrong element whenever siblings mix tags.
+  it('builds :nth-child from the index among all siblings', async () => {
+    const source = (await import('node:fs')).readFileSync(new URL('../workflow-recorder.js', import.meta.url), 'utf-8');
+    expect(source).toContain('Array.from(parent.children).indexOf(current) + 1');
+    expect(source).not.toMatch(/filter\(\(child\) => child\.tagName === current\.tagName\)\s*\.indexOf/);
+  });
 });
