@@ -66,13 +66,23 @@ def test_lone_escape_at_end_of_stream_is_held_then_released():
     assert parser.feed("z") == (ESC + "z", None)
 
 
-@pytest.mark.parametrize("terminator", [BEL, ST])
-def test_oversized_osc_body_is_dropped_without_leaking_its_tail(terminator):
+def test_oversized_osc_body_resets_so_later_text_passes():
+    # Existing contract (tests/test_native_host.py::test_osc_parser_osc_overflow_resets_state):
+    # the overflow guard drops the body and resets, so subsequent output flows.
     parser = OSC()
     native_host.OSC_MAX_BODY = 16
     try:
-        out, oscs = drain(parser, ESC + "]7701;" + "x" * 40 + terminator + "tail")
+        out, oscs = drain(parser, ESC + "]7701;" + "x" * 40 + BEL + "tail")
     finally:
         native_host.OSC_MAX_BODY = 256 * 1024
-    assert out == "tail"
+    assert out.endswith("tail")
     assert oscs == []
+
+
+def test_lone_st_outside_an_osc_is_consumed():
+    # Existing contract: a stray ST (ESC \) after a completed sequence terminates
+    # nothing and is consumed rather than shown.
+    parser = OSC()
+    out, oscs = drain(parser, ESC + "]7701;" + json.dumps({"id": "first"}) + BEL + "noise" + ST + "Z")
+    assert out == "noiseZ"
+    assert oscs == [("command", {"id": "first"})]

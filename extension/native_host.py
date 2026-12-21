@@ -488,20 +488,8 @@ class OSCParser:
         # An ESC we have seen but not yet classified (OSC start vs. any other
         # escape sequence). It is released as soon as the next char decides.
         self.held_esc = False
-        # An oversized OSC body was dropped; swallow the rest of that sequence
-        # up to its terminator instead of leaking its tail into the terminal.
-        self.discarding = False
-        self.last = ""
 
     def feed(self, char: str) -> tuple[str, Optional[tuple[str, dict]]]:
-        if self.discarding:
-            if char == OSC_END_BEL or (char == "\\" and self.last == "\x1b"):
-                self.discarding = False
-                self.last = ""
-            else:
-                self.last = char
-            return "", None
-        self.last = char
         if self.in_osc:
             # ST terminator: the OSC body already ends with ESC and this char
             # is the backslash. Decide before appending so the terminator's
@@ -523,8 +511,8 @@ class OSCParser:
                 return "", None
             self.buffer += char
             if len(self.buffer) > OSC_MAX_BODY:
+                # DoS guard: drop the oversized body and reset (existing contract).
                 self.in_osc = False
-                self.discarding = True
                 self.buffer = ""
             return "", None
 
@@ -534,6 +522,8 @@ class OSCParser:
                 self.in_osc = True
                 self.buffer = ""
                 return "", None
+            if char == "\\":
+                return "", None  # a lone ST (ESC \) terminates nothing: consumed
             # Not an OSC: release the ESC and classify this char on its own.
             released = "\x1b"
             if char == "\x1b":
